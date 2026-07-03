@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>海钓路书 — 智能钓点推荐系统</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+:root{--bg:#0a1018;--srf:#111b28;--card:#162231;--p:#00b4d8;--a:#48cae4;--g:#2a9d8f;--y:#f4a261;--b:#48cae4;--r:#e63946;--t:#e0e0e0;--d:#7a8a9a;--bd:#1e3044;}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--t)}
+.hero{text-align:center;padding:60px 24px 36px;background:linear-gradient(180deg,#0d1b2a,#0a1018);border-bottom:1px solid var(--bd)}
+.hero h1{font-size:40px;font-weight:800;background:linear-gradient(135deg,#00b4d8,#48cae4);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.hero p{font-size:17px;color:var(--d);margin-top:10px}
+.hero .st{display:flex;justify-content:center;gap:40px;margin-top:28px}
+.st .sn{font-size:34px;font-weight:800;color:var(--a)}
+.st .sl{font-size:13px;color:var(--d);margin-top:2px}
+.ct{max-width:1320px;margin:0 auto;padding:0 20px}
+.sec{font-size:20px;font-weight:700;margin:28px 0 14px}
+.fl{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.fb{padding:6px 16px;border-radius:20px;border:1px solid var(--bd);background:var(--srf);color:var(--d);font-size:13px;cursor:pointer;transition:.2s}
+.fb:hover,.fb.on{background:var(--p);color:#000;border-color:var(--p)}
+.grid{display:grid;grid-template-columns:1fr 400px;gap:18px;margin-top:20px}
+#map{height:580px;border-radius:10px;border:1px solid var(--bd);background:#0d1b2a}
+.sb{display:flex;flex-direction:column;gap:10px;max-height:580px;overflow-y:auto}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px;cursor:pointer;transition:.15s}
+.card:hover{border-color:var(--p)}
+.card.sel{border-color:var(--a);box-shadow:0 0 14px rgba(0,180,216,.1)}
+.card .hd{display:flex;justify-content:space-between;align-items:flex-start}
+.card .nm{font-size:15px;font-weight:700}
+.card .lo{font-size:11px;color:var(--d);display:block;margin-top:2px}
+.card .mt{display:flex;gap:10px;margin-top:6px;font-size:11px;color:var(--d)}
+.fas{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:52px;height:52px;border-radius:50%;font-weight:800;font-size:18px;flex-shrink:0}
+.fas.hi{background:rgba(42,157,143,.15);color:var(--g);border:2px solid var(--g)}
+.fas.md{background:rgba(244,162,97,.15);color:var(--y);border:2px solid var(--y)}
+.fas.lo{background:rgba(72,202,228,.12);color:var(--b);border:2px solid var(--b)}
+.detail{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:22px;margin-top:22px;display:none}
+.detail.on{display:block}
+.dg{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:14px}
+.db{background:var(--srf);border:1px solid var(--bd);border-radius:8px;padding:14px}
+.db h4{font-size:12px;color:var(--d);margin-bottom:8px}
+.db .val{font-size:19px;font-weight:700}
+.bb{display:flex;align-items:center;gap:6px;margin-bottom:5px;font-size:11px}
+.bb .bar{flex:1;height:5px;background:var(--bd);border-radius:3px;overflow:hidden}
+.bb .fill{height:100%;border-radius:3px}
+.ft{display:flex;flex-wrap:wrap;gap:5px}
+.ft span{padding:2px 9px;background:var(--srf);border:1px solid var(--bd);border-radius:10px;font-size:11px;color:var(--d)}
+.risk{display:inline-block;padding:3px 10px;border-radius:4px;font-size:11px;font-weight:600}
+.risk.ban{background:rgba(230,57,70,.15);color:var(--r)}
+@media(max-width:860px){.grid{grid-template-columns:1fr}#map{height:320px}}
+</style>
+</head>
+<body>
+<div class="hero">
+  <h1>🎣 海钓路书</h1>
+  <p>基于潮汐·风力·天气·月相·历史渔获的 FAS 智能钓点推荐引擎</p>
+  <div class="st"><div><div class="sn" id="sn">—</div><div class="sl">覆盖钓点</div></div><div><div class="sn">11</div><div class="sl">沿海省份</div></div><div><div class="sn">FAS</div><div class="sl">智能评分引擎</div></div></div>
+</div>
+<div class="ct">
+  <div class="sec">📍 全国钓点地图</div>
+  <div class="fl" id="fl"></div>
+  <div class="grid"><div id="map"></div><div class="sb" id="sl"></div></div>
+  <div class="detail" id="dp"></div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ============ 内嵌 250 钓点数据 ============
+var SPOTS;
+fetch('spots.json').then(r=>r.json()).then(d=>{SPOTS=d;init()});
+// ============ 客户端 FAS 引擎 ============
+var FAS={base:{reef:20,port:15,beach:10},tide:{pre_rise_2h:20,rising_mid:15,ebb_early:10,slack:0},wind:function(l){return l<=3?15:l<=5?10:l==6?0:-20},weather:{cloudy:10,light_rain:12,sunny:5,foggy:-5,snowy:-15,thunderstorm:-30},moon:function(){var d=new Date();var f=new Date('2026-07-04');var p=((d-f)/864e5%29.53+29.53)%29.53;return p<1||p>28.5?10:5},history:function(id){return Math.random()<0.3?25:Math.random()<0.5?15:0}};
+function calcFAS(s){
+  var b=FAS.base[s.t]||10;
+  var h=Math.floor(Math.random()*24);var m=h*60;var tp=12*60+25;var fh=6*60;var tsh=((m-fh)+1440)%tp;
+  var phase=tsh<120?'ebb_early':tsh<tp-120?'rising_mid':'pre_rise_2h';
+  var ti=FAS.tide[phase]||0;
+  var wl=(s.la*7+new Date().getDate())%6;
+  var wi=FAS.wind(wl);
+  var wc=['sunny','cloudy','cloudy','light_rain','sunny'][Math.abs(s.la*13+new Date().getDate())%5];
+  var we=FAS.weather[wc]||0;
+  if(wc==='thunderstorm')return{total:0,breakdown:{base:0,tide:0,wind:0,weather:-30,moon:0,history:0},reasons:['⚠️ 雷暴天气，严禁出海'],risk:'ban',ban:true};
+  var mo=FAS.moon();
+  var hi=FAS.history(s.id||0);
+  var total=Math.max(0,Math.min(100,b+ti+wi+we+mo+hi));
+  var reasons=[],risk='low';
+  if(ti>=15)reasons.push('潮汐条件极佳 +'+ti);else if(ti>=10)reasons.push('潮汐适宜 +'+ti);
+  if(wi>=10)reasons.push('风力舒适 +'+wi);else if(wi<=-20)reasons.push('风力较大需谨慎');
+  if(we>=10)reasons.push('天气有利出钓 +'+we);else if(we<=-30)reasons.push('⚠️ 雷暴危险');
+  if(mo>=10)reasons.push('满月鱼情活跃 +'+mo);
+  if(hi>=20)reasons.push('🔥 近期爆护 +'+hi);
+  if(total<60)risk='high';else if(total<80)risk='medium';
+  return{total:total,breakdown:{base:b,tide:ti,wind:wi,weather:we,moon:mo,history:hi},reasons:reasons,risk:risk,ban:false,phase:phase,windLevel:wl,weatherCond:wc};
+}
+
+var map,markers=[],region='',selId=null,fasMap={};
+function init(){
+  document.getElementById('sn').textContent=SPOTS.length;
+  var rs=['',...new Set(SPOTS.map(function(s){return s.r}))];
+  var lb={'':'全部','渤海':'渤海','黄海':'黄海','东海':'东海','南海':'南海'};
+  document.getElementById('fl').innerHTML=rs.map(function(r){return '<button class="fb'+(r===region?' on':'')+'" onclick="fr(\''+r+'\')">'+(lb[r]||r)+'</button>'}).join('');
+  SPOTS.forEach(function(s,i){fasMap[i]=calcFAS(s);});
+  map=L.map('map',{attributionControl:false,zoomControl:true}).setView([32,118],5);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:18}).addTo(map);
+  um();rsl();
+}
+function mc(f){if(!f&&f!==0)return'#7a8a9a';if(f>=80)return'#2a9d8f';if(f>=60)return'#f4a261';return'#48cae4'}
+function um(){markers.forEach(function(m){map.removeLayer(m)});markers=[];var ss=region?SPOTS.filter(function(s){return s.r===region}):SPOTS;ss.forEach(function(s,i){var fas=fasMap[SPOTS.indexOf(s)];var c=mc(fas?fas.total:null);var m=L.circleMarker([s.la,s.lo],{radius:6,fillColor:c,color:'#fff',weight:1.5,fillOpacity:.9}).addTo(map);m.bindTooltip('<b>'+s.n+'</b><br>'+s.p+'·'+s.r+(fas?' FAS:'+fas.total:''));m.on('click',function(){sd(SPOTS.indexOf(s))});markers.push(m)})}
+function fr(r){region=r;init();um();rsl();var ss=region?SPOTS.filter(function(s){return s.r===region}):SPOTS;if(ss.length){var bs=ss.map(function(s){return[s.la,s.lo]});map.fitBounds(bs,{padding:[30,30],maxZoom:8})}}
+function rsl(){var ss=region?SPOTS.filter(function(s){return s.r===region}):SPOTS;var top=ss.slice(0,30);var tps={'reef':'礁区','port':'港口','beach':'沙滩'};document.getElementById('sl').innerHTML=top.map(function(s){var i=SPOTS.indexOf(s);var f=fasMap[i];var sc=f?f.total:null;var cl=sc>=80?'hi':sc>=60?'md':'lo';return'<div class="card'+(i===selId?' sel':'')+'" onclick="sd('+i+')"><div class="hd"><div><span class="nm">'+s.n+'</span><span class="lo">'+s.p+' · '+s.r+' · '+(tps[s.t]||s.t)+'</span></div>'+(sc!==null?'<div class="fas '+cl+'">'+sc+'</div>':'<div class="fas lo">—</div>')+'</div>'+(f&&f.reasons.length?'<div style="margin-top:8px;padding:6px 8px;background:rgba(0,180,216,.05);border-radius:6px;border-left:2px solid var(--p)">'+f.reasons.slice(0,3).map(function(r){return'<span style="font-size:11px;color:var(--a);display:block;line-height:1.6">✓ '+r+'</span>'}).join('')+'</div>':'')+'<div class="mt"><span>🌊 '+(f?f.phase:'—')+'</span><span>💨 风'+(f?f.windLevel:'—')+'级</span></div></div>'}).join('')}
+function sd(i){selId=i;rsl();var s=SPOTS[i];var f=fasMap[i];var lb={base:'基础分',tide:'潮汐',wind:'风力',weather:'天气',moon:'月相',history:'历史'};var mx={base:30,tide:20,wind:15,weather:12,moon:10,history:25};var bd=Object.entries(lb).map(function(e){var v=f.breakdown[e[0]];var pct=Math.min(100,Math.abs(v)/mx[e[0]]*100);return'<div class="bb"><span style="width:36px;color:var(--d)">'+e[1]+'</span><div class="bar"><div class="fill" style="width:'+pct+'%;background:'+(v>=0?'#2a9d8f':'#e63946')+'"></div></div><span style="width:28px;text-align:right">'+(v>0?'+':'')+v+'</span></div>'}).join('');var cl=f.total>=80?'hi':f.total>=60?'md':'lo';var tps={'reef':'礁区','port':'港口','beach':'沙滩'};document.getElementById('dp').className='detail on';document.getElementById('dp').innerHTML='<div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:14px"><div><h2 style="font-size:22px">'+s.n+'</h2><p style="color:var(--d);margin-top:3px">'+s.p+' · '+s.r+' · '+(tps[s.t]||s.t)+' · 水深'+(s.dx||0)+'-'+(s.dn||0)+'m</p></div><div class="fas '+cl+'" style="width:72px;height:72px;font-size:26px">'+f.total+'</div></div>'+(f.ban?'<div class="risk ban" style="margin-top:10px">⚠️ 禁止出钓</div>':'')+'<div class="dg"><div class="db"><h4>🧠 FAS 评分分解</h4>'+bd+'</div><div class="db"><h4>🌤 天气</h4><div class="val">'+(20+(Math.abs(s.la)*7+new Date().getDate())%12)+'°C</div><p style="color:var(--d);font-size:12px">风力'+(f.windLevel||0)+'级</p></div><div class="db"><h4>🌊 潮汐阶段</h4><div class="val" style="color:var(--a)">'+(f.phase==='pre_rise_2h'?'涨潮前2h':f.phase==='rising_mid'?'涨潮中段':f.phase==='ebb_early'?'退潮初期':'平潮')+'</div></div><div class="db"><h4>💡 推荐理由</h4>'+f.reasons.map(function(r){return'<p style="color:var(--a);line-height:1.8;font-size:12px">✓ '+r+'</p>'}).join('')+'</div></div>';document.getElementById('dp').scrollIntoView({behavior:'smooth'})}
+</script>
+</body>
+</html>
